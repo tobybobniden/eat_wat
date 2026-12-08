@@ -39,6 +39,20 @@ describe("demo API", () => {
   });
   afterAll(() => server.stop());
 
+  test("a typed meal changes the forecast and keeps the untouched one beside it", async () => {
+    const [t] = replay.readings[400]!;
+    const plain = await (await server.get(`/api/demo/state?t=${t}`)).json();
+    expect(plain.without).toBeNull();
+    const eaten = await (await server.get(`/api/demo/state?t=${t}&eat=${t}&carbs=80`)).json();
+    expect(eaten.typed).toEqual({ ts: t, carbs: 80 });
+    expect(eaten.without).toEqual(plain.forecast);
+    expect(eaten.forecast.horizons[1].point).not.toBe(plain.forecast.horizons[1].point);
+    const later = await (await server.get(`/api/demo/state?t=${t}&eat=${t + MIN}&carbs=80`)).json();
+    expect(later.typed).toBeNull(); // a meal after the origin is ignored
+    const food = await (await server.get(`/api/demo/food?text=${encodeURIComponent("水餃10顆")}`)).json();
+    expect(food.total).toBe(60);
+  });
+
   test("meta", async () => {
     const meta = await (await server.get("/api/demo/meta")).json();
     expect(meta.kind).toBe("lstm");
@@ -48,7 +62,7 @@ describe("demo API", () => {
     expect(meta.start).toBeGreaterThanOrEqual(meta.first + 1440 * MIN);
   });
 
-  test("state: past 3 hours, forecast at the latest reading, next 60 minutes", async () => {
+  test("state: past 3 hours, forecast at the latest reading, next 120 minutes", async () => {
     const [t] = replay.readings[400]!;
     const s = await (await server.get(`/api/demo/state?t=${t + 1000}`)).json();
     expect(s.t).toBe(t);
@@ -57,7 +71,7 @@ describe("demo API", () => {
     expect(s.readings.every((r: { ts: number }) => r.ts >= t - 180 * MIN && r.ts <= t)).toBe(true);
     expect(s.meals.every((m: { ts: number }) => m.ts >= t - 180 * MIN && m.ts <= t)).toBe(true);
     expect(s.actual.length).toBeGreaterThan(0);
-    expect(s.actual.every((r: { ts: number }) => r.ts > t && r.ts <= t + 60 * MIN)).toBe(true);
+    expect(s.actual.every((r: { ts: number }) => r.ts > t && r.ts <= t + 120 * MIN)).toBe(true);
 
     const expected = forecast(
       loadModel(read("model.json")),

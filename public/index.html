@@ -109,17 +109,34 @@
           <span><i style="background:var(--s1)"></i>過去讀值</span>
           <span><i class="dash"></i>預測</span>
           <span><i class="fan-key"></i>80% 區間</span>
+          <span id="demo-without-key" hidden><i style="background:var(--muted)"></i>不加這餐</span>
           <span id="demo-truth-key"><i style="background:var(--text)"></i>真實值</span>
         </div>
         <div class="chart" id="demo-chart"></div>
+        <p class="muted small" id="demo-which"></p>
         <p class="empty-hint" id="demo-empty" hidden></p>
         <input type="range" id="demo-slider" aria-label="重播時間">
         <div class="row demo-controls">
           <button class="btn" id="demo-play">▶ 播放</button>
+          <label id="demo-new-label" hidden><input type="checkbox" id="demo-new" checked>用餐後新模型</label>
           <label><input type="checkbox" id="demo-truth">顯示真實值</label>
         </div>
       </div>
       <div class="tiles demo-tiles" id="demo-tiles"></div>
+      <div class="card demo-eat">
+        <h2>現在吃了什麼？<span class="muted small">測試功能</span></h2>
+        <form id="demo-food-form" class="row">
+          <input type="text" id="demo-food" placeholder="例：一碗白飯加珍奶半糖、水餃10顆、醣 45" autocomplete="off">
+          <button class="btn" type="submit">換算</button>
+        </form>
+        <p class="small" id="demo-food-result"></p>
+        <div class="row" id="demo-food-confirm" hidden>
+          <label>醣類 <input type="number" id="demo-carbs" min="0" max="500" step="1"> g</label>
+          <button class="btn" id="demo-eat-add" type="button">在此時間點吃下</button>
+        </div>
+        <button class="btn" id="demo-eat-clear" type="button" hidden>移除這餐</button>
+        <p class="muted small">醣類量由關鍵詞對照表粗估，可直接改數字。這餐只用於畫面試算，不會存檔。新模型前 30 分的升幅主要反映「有進食」，醣類量的差異在 45 分後較明顯。</p>
+      </div>
     </section>
 
     <!-- ===== Settings ===== -->

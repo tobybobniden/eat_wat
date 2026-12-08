@@ -782,7 +782,7 @@ $("#csv-form").addEventListener("submit", async (e) => {
 const demoClock = (ts) => `${pad(new Date(ts).getUTCHours())}:${pad(new Date(ts).getUTCMinutes())}`;
 const demoStamp = (ts) => `${new Date(ts).getUTCMonth() + 1}/${new Date(ts).getUTCDate()} ${demoClock(ts)}`;
 const DEMO_TREND = { rising: "↗ 上升", flat: "→ 平穩", falling: "↘ 下降" };
-const demo = { meta: null, t: 0, data: null, timer: null, request: 0 };
+const demo = { meta: null, t: 0, data: null, timer: null, request: 0, eat: null };
 
 async function initDemo() {
   try {
@@ -799,13 +799,18 @@ async function initDemo() {
   $("#demo-model").hidden = meta.kind !== "linear";
   $("#demo-model").textContent = "使用簡單模型（線性）";
   Object.assign($("#demo-slider"), { min: meta.first, max: meta.last, step: 5 * MIN, value: demo.t });
+  $("#demo-new-label").hidden = !meta.mealModel;
+  $("#demo-new").checked = params.get("model") !== "base";
+  if (Number(params.get("carbs")) > 0) demo.eat = { ts: Math.round(demo.t), carbs: Number(params.get("carbs")) };
   $("#demo-tab").hidden = false;
   if (params.get("view") === "demo") setView("demo");
 }
 
 async function loadDemo() {
   const request = ++demo.request;
-  const data = await api(`/api/demo/state?t=${Math.round(demo.t)}`);
+  const eat = demo.eat ? `&eat=${demo.eat.ts}&carbs=${demo.eat.carbs}` : "";
+  const model = $("#demo-new").checked ? "" : "&model=base";
+  const data = await api(`/api/demo/state?t=${Math.round(demo.t)}${eat}${model}`);
   if (request !== demo.request) return; // a newer slider position is on the way
   demo.data = data;
   renderDemo();
@@ -823,21 +828,38 @@ function renderDemo() {
   $("#demo-empty").hidden = !!d.forecast;
   $("#demo-empty").textContent = demo.meta.kind === "linear" ? "網頁尚未支援這個模型格式，只顯示讀值。" : "這個時間點沒有預測。";
 
+  const without = d.without?.horizons ?? [];
+  const reach = Math.max(60, ...horizons.map((h) => h.minutes), ...without.map((h) => h.minutes));
+  const actual = d.actual.filter((r) => r.ts <= d.t + reach * MIN);
+  $("#demo-without-key").hidden = !without.length;
+  $("#demo-eat-clear").hidden = !demo.eat;
+  $("#demo-which").textContent = !d.forecast ? "" :
+    (d.forecast.kind === "meal"
+      ? "目前模型：餐後新模型（15–120 分）。"
+      : demo.meta.mealModel && $("#demo-new").checked
+        ? "目前模型：原本模型（15／30／60 分）。近 2 小時沒有進食紀錄。"
+        : "目前模型：原本模型（15／30／60 分）。") +
+    (d.typed ? `已假設 ${demoClock(d.typed.ts)} 吃下醣類 ${fmtN(d.typed.carbs)}g；真實值是沒有這餐的原始紀錄。` : "") +
+    (d.typed && without.length && d.forecast.kind !== d.without.kind ? "兩條預測來自不同模型。" : "");
+
   const anchor = { x: d.t, y: now.mgdl };
   const past = d.readings.map((r) => ({ x: r.ts, y: r.mgdl }));
   const series = [{ color: "var(--s1)", label: "讀值", points: past }];
-  if (truth) series.push({ color: "var(--text)", label: "真實值", cls: "truth", points: [anchor, ...d.actual.map((r) => ({ x: r.ts, y: r.mgdl }))] });
+  if (truth) series.push({ color: "var(--text)", label: "真實值", cls: "truth", points: [anchor, ...actual.map((r) => ({ x: r.ts, y: r.mgdl }))] });
+  if (without.length)
+    series.push({ color: "var(--muted)", label: "不加這餐", cls: "dashed", dotFrom: 1, points: [anchor, ...without.map((h) => ({ x: d.t + h.minutes * MIN, y: h.point }))] });
   if (horizons.length)
     series.push({ color: "var(--s2)", label: "預測", cls: "dashed", dotFrom: 1, points: [anchor, ...horizons.map((h) => ({ x: d.t + h.minutes * MIN, y: h.point }))] });
 
   const values = [
     ...past.map((p) => p.y),
     ...horizons.flatMap((h) => [h.low, h.high]),
-    ...(truth ? d.actual.map((r) => r.mgdl) : []),
+    ...without.map((h) => h.point),
+    ...(truth ? actual.map((r) => r.mgdl) : []),
   ];
   const yLo = Math.min(50, ...values.map((v) => v - 10));
   const yHi = Math.max(220, ...values.map((v) => v + 20));
-  const x = [d.t - 180 * MIN, d.t + 65 * MIN];
+  const x = [d.t - 180 * MIN, d.t + (reach + 5) * MIN];
   const xTicks = [];
   for (let v = Math.ceil(x[0] / (60 * MIN)) * 60 * MIN; v <= x[1]; v += 60 * MIN) xTicks.push({ v, label: demoClock(v) });
   // Meals within 20 minutes of each other share one pin so the pins never overlap.
@@ -847,6 +869,8 @@ function renderDemo() {
     if (prev && m.ts - prev.ts < 20 * MIN) prev.carbs += m.carbs ?? 0;
     else meals.push({ ts: m.ts, carbs: m.carbs ?? 0 });
   }
+
+  if (d.typed) meals.push({ ts: d.typed.ts, carbs: d.typed.carbs, typed: true });
 
   drawChart($("#demo-chart"), {
     ariaLabel: "血糖預測重播",
@@ -859,7 +883,7 @@ function renderDemo() {
     series,
     fan: horizons.length ? [{ x: d.t, low: now.mgdl, high: now.mgdl }, ...horizons.map((h) => ({ x: d.t + h.minutes * MIN, low: h.low, high: h.high }))] : [],
     vlines: [{ x: d.t, label: "現在" }],
-    markers: meals.map((m) => ({ x: m.ts, label: "餐", title: `${demoClock(m.ts)} 醣類 ${fmtN(m.carbs)}g` })),
+    markers: meals.map((m) => ({ x: m.ts, label: m.typed ? "試" : "餐", title: `${demoClock(m.ts)} 醣類 ${fmtN(m.carbs)}g` })),
     tooltip: (at, hits) =>
       `<div class="muted">${demoClock(at)}</div>` +
       hits.map((h) => `<div class="row-t"><i style="background:${h.s.color}"></i>${h.s.label} <b>${Math.round(h.p.y)}</b></div>`).join(""),
@@ -913,6 +937,32 @@ $("#demo-slider").addEventListener("input", (e) => {
   loadDemo().catch((err) => console.error(err));
 });
 $("#demo-truth").addEventListener("change", renderDemo);
+const refreshDemo = () => loadDemo().catch((err) => console.error(err));
+$("#demo-new").addEventListener("change", refreshDemo);
+// Typing pauses the replay, so the meal lands on the time shown.
+$("#demo-food").addEventListener("focus", stopDemo);
+$("#demo-food-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  stopDemo();
+  const r = await api(`/api/demo/food?text=${encodeURIComponent($("#demo-food").value)}`);
+  const known = r.items.map((i) => `${i.name} ×${i.count}${i.unit}＝${i.carbs}g`).join("、");
+  $("#demo-food-result").textContent =
+    (known || "沒有認得的食物，可輸入「醣 45」這種格式") + (r.unknown.length && known ? `；沒認得：${r.unknown.join("、")}` : "");
+  $("#demo-food-confirm").hidden = !r.total;
+  if (r.items.length && !r.total) $("#demo-food-result").textContent += "；醣類 0 g，不當作一餐";
+  $("#demo-carbs").value = r.total;
+});
+$("#demo-eat-add").addEventListener("click", () => {
+  stopDemo();
+  if (!demo.data) return;
+  const carbs = Math.max(0, Math.min(500, Number($("#demo-carbs").value) || 0));
+  demo.eat = carbs ? { ts: demo.data.t, carbs } : null;
+  refreshDemo();
+});
+$("#demo-eat-clear").addEventListener("click", () => {
+  demo.eat = null;
+  refreshDemo();
+});
 
 // ---------- navigation ----------
 

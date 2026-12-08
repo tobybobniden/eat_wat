@@ -161,6 +161,11 @@ main { max-width: 960px; margin: 0 auto; padding: 12px 16px; }
 .demo-controls label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .demo-controls input { width: 18px; height: 18px; }
 .demo-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.demo-eat { margin-top: 10px; }
+.demo-eat h2 span { margin-left: 8px; font-weight: 400; }
+#demo-food { flex: 1; min-width: 0; }
+#demo-carbs { width: 80px; }
+#demo-food-confirm { justify-content: space-between; margin-bottom: 6px; }
 .demo-tiles .sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 13px; color: var(--text-2); }
@@ -250,7 +255,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 dialog form, .detail { padding: 18px; display: grid; gap: 12px; }
 dialog label { display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
 dialog label.inline { display: inline-flex; align-items: center; gap: 6px; }
-dialog input[type=text], dialog input[type=number], dialog input[type=datetime-local], dialog textarea {
+.demo-eat input[type=text], .demo-eat input[type=number], dialog input[type=text], dialog input[type=number], dialog input[type=datetime-local], dialog textarea {
   width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px;
 }
 .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
