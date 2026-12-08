@@ -119,13 +119,15 @@ const hideTip = () => (tip.hidden = true);
 /**
  * cfg: { x:[min,max], y:[min,max], xTicks:[{v,label}], yTicks:[n], band:[lo,hi]?, hlines:[{y,cls,label}],
  *        series:[{id,color,label,points:[{x,y}]}], gap: max x-distance to connect, markers:[{x,label,title,onClick}],
- *        tooltip:(x, hits)=>html, endLabels:boolean }
+ *        tooltip:(x, hits)=>html, endLabels:boolean,
+ *        fan:[{x,low,high}] (shaded interval; whiskers on all but the first), vlines:[{x,label}] }
+ *        A series may set cls (extra line class) and dotFrom (draw a dot on each point from that index).
  */
 function drawChart(el, cfg) {
   el.innerHTML = "";
   const W = el.clientWidth || 300;
   const H = el.clientHeight || 220;
-  const m = { l: 34, r: cfg.endLabels ? 70 : 12, t: cfg.markers?.length ? 22 : 8, b: 22 };
+  const m = { l: 34, r: cfg.endLabels ? 70 : 12, t: cfg.markers?.length || cfg.vlines ? 22 : 8, b: 22 };
   const iw = Math.max(10, W - m.l - m.r);
   const ih = Math.max(10, H - m.t - m.b);
   const [x0, x1] = cfg.x;
@@ -165,7 +167,22 @@ function drawChart(el, cfg) {
   const defs = svg("defs", {}, root);
   const cp = svg("clipPath", { id: clip }, defs);
   svg("rect", { x: m.l, y: m.t - 4, width: iw, height: ih + 8 }, cp);
+  for (const v of cfg.vlines || []) {
+    svg("line", { x1: sx(v.x), x2: sx(v.x), y1: m.t, y2: m.t + ih, class: "vline" }, root);
+    const t = svg("text", { x: sx(v.x) + 4, y: m.t + ih - 5, class: "label-ink" }, root);
+    t.textContent = v.label;
+  }
   const lines = svg("g", { "clip-path": `url(#${clip})` }, root);
+  if (cfg.fan?.length > 1) {
+    const at = (p, v) => `${sx(p.x).toFixed(1)},${sy(v).toFixed(1)}`;
+    const outline = [...cfg.fan.map((p) => at(p, p.high)), ...[...cfg.fan].reverse().map((p) => at(p, p.low))];
+    svg("polygon", { points: outline.join(" "), class: "fan" }, lines);
+    for (const p of cfg.fan.slice(1)) {
+      const x = sx(p.x);
+      const [top, bottom] = [sy(p.high), sy(p.low)];
+      svg("path", { d: `M${x},${top}V${bottom}M${x - 5},${top}h10M${x - 5},${bottom}h10`, class: "whisker" }, lines);
+    }
+  }
   for (const s of cfg.series) {
     let d = "";
     let prev = null;
@@ -181,7 +198,9 @@ function drawChart(el, cfg) {
       if ((!a || p.x - a.x > cfg.gap) && (!b || b.x - p.x > cfg.gap))
         svg("circle", { cx: sx(p.x), cy: sy(p.y), r: 2.5, fill: s.color }, lines);
     });
-    if (d) svg("path", { d, class: "gline", style: `stroke:${s.color}` }, lines);
+    if (d) svg("path", { d, class: s.cls ? `gline ${s.cls}` : "gline", style: `stroke:${s.color}` }, lines);
+    if (s.dotFrom !== undefined)
+      for (const p of s.points.slice(s.dotFrom)) svg("circle", { cx: sx(p.x), cy: sy(p.y), r: 3.5, fill: s.color }, lines);
   }
 
   // Direct end labels (≤ 4 series).
@@ -757,19 +776,161 @@ $("#csv-form").addEventListener("submit", async (e) => {
   }
 });
 
+// ---------- forecast demo ----------
+
+// Replay timestamps are local wall-clock time encoded as UTC: format with UTC fields.
+const demoClock = (ts) => `${pad(new Date(ts).getUTCHours())}:${pad(new Date(ts).getUTCMinutes())}`;
+const demoStamp = (ts) => `${new Date(ts).getUTCMonth() + 1}/${new Date(ts).getUTCDate()} ${demoClock(ts)}`;
+const DEMO_TREND = { rising: "↗ 上升", flat: "→ 平穩", falling: "↘ 下降" };
+const demo = { meta: null, t: 0, data: null, timer: null, request: 0 };
+
+async function initDemo() {
+  try {
+    demo.meta = await api("/api/demo/meta");
+  } catch {
+    return; // no demo files: the tab stays hidden
+  }
+  const { meta } = demo;
+  const params = new URLSearchParams(location.search);
+  const asked = Number(params.get("t"));
+  demo.t = params.has("t") && Number.isFinite(asked) ? Math.min(meta.last, Math.max(meta.first, asked)) : meta.start;
+  $("#demo-truth").checked = params.get("truth") === "1";
+  $("#demo-source").textContent = `資料出處：${meta.source}`;
+  $("#demo-model").hidden = meta.kind !== "linear";
+  $("#demo-model").textContent = "使用簡單模型（線性）";
+  Object.assign($("#demo-slider"), { min: meta.first, max: meta.last, step: 5 * MIN, value: demo.t });
+  $("#demo-tab").hidden = false;
+  if (params.get("view") === "demo") setView("demo");
+}
+
+async function loadDemo() {
+  const request = ++demo.request;
+  const data = await api(`/api/demo/state?t=${Math.round(demo.t)}`);
+  if (request !== demo.request) return; // a newer slider position is on the way
+  demo.data = data;
+  renderDemo();
+}
+
+function renderDemo() {
+  const d = demo.data;
+  if (!d || state.view !== "demo") return;
+  const truth = $("#demo-truth").checked;
+  const now = d.readings[d.readings.length - 1];
+  const horizons = d.forecast?.horizons ?? [];
+  $("#demo-time").textContent = `${demoStamp(d.t)}　${Math.round(now.mgdl)}`;
+  $("#demo-trend").textContent = d.forecast ? `30 分鐘趨勢 ${DEMO_TREND[d.forecast.trend]}` : "";
+  $("#demo-truth-key").hidden = !truth;
+  $("#demo-empty").hidden = !!d.forecast;
+  $("#demo-empty").textContent = demo.meta.kind === "linear" ? "網頁尚未支援這個模型格式，只顯示讀值。" : "這個時間點沒有預測。";
+
+  const anchor = { x: d.t, y: now.mgdl };
+  const past = d.readings.map((r) => ({ x: r.ts, y: r.mgdl }));
+  const series = [{ color: "var(--s1)", label: "讀值", points: past }];
+  if (truth) series.push({ color: "var(--text)", label: "真實值", cls: "truth", points: [anchor, ...d.actual.map((r) => ({ x: r.ts, y: r.mgdl }))] });
+  if (horizons.length)
+    series.push({ color: "var(--s2)", label: "預測", cls: "dashed", dotFrom: 1, points: [anchor, ...horizons.map((h) => ({ x: d.t + h.minutes * MIN, y: h.point }))] });
+
+  const values = [
+    ...past.map((p) => p.y),
+    ...horizons.flatMap((h) => [h.low, h.high]),
+    ...(truth ? d.actual.map((r) => r.mgdl) : []),
+  ];
+  const yLo = Math.min(50, ...values.map((v) => v - 10));
+  const yHi = Math.max(220, ...values.map((v) => v + 20));
+  const x = [d.t - 180 * MIN, d.t + 65 * MIN];
+  const xTicks = [];
+  for (let v = Math.ceil(x[0] / (60 * MIN)) * 60 * MIN; v <= x[1]; v += 60 * MIN) xTicks.push({ v, label: demoClock(v) });
+  // Meals within 20 minutes of each other share one pin so the pins never overlap.
+  const meals = [];
+  for (const m of d.meals) {
+    const prev = meals[meals.length - 1];
+    if (prev && m.ts - prev.ts < 20 * MIN) prev.carbs += m.carbs ?? 0;
+    else meals.push({ ts: m.ts, carbs: m.carbs ?? 0 });
+  }
+
+  drawChart($("#demo-chart"), {
+    ariaLabel: "血糖預測重播",
+    x,
+    y: [yLo, yHi],
+    xTicks,
+    yTicks: niceYTicks(yLo, yHi, [40, 70, 100, 140, 180, 250, 300, 350, 400]),
+    band: [70, 180],
+    gap: 31 * MIN,
+    series,
+    fan: horizons.length ? [{ x: d.t, low: now.mgdl, high: now.mgdl }, ...horizons.map((h) => ({ x: d.t + h.minutes * MIN, low: h.low, high: h.high }))] : [],
+    vlines: [{ x: d.t, label: "現在" }],
+    markers: meals.map((m) => ({ x: m.ts, label: "餐", title: `${demoClock(m.ts)} 醣類 ${fmtN(m.carbs)}g` })),
+    tooltip: (at, hits) =>
+      `<div class="muted">${demoClock(at)}</div>` +
+      hits.map((h) => `<div class="row-t"><i style="background:${h.s.color}"></i>${h.s.label} <b>${Math.round(h.p.y)}</b></div>`).join(""),
+  });
+
+  $("#demo-tiles").innerHTML = horizons
+    .map((h) => {
+      const target = d.t + h.minutes * MIN;
+      let real = null;
+      for (const r of d.actual)
+        if (Math.abs(r.ts - target) <= 7.5 * MIN && (!real || Math.abs(r.ts - target) < Math.abs(real.ts - target))) real = r;
+      return `<div class="tile"><div class="k">${h.minutes} 分鐘後</div><div class="v">${Math.round(h.point)}</div>
+        <div class="sub">區間 ${Math.round(h.low)}–${Math.round(h.high)}</div>
+        ${truth ? `<div class="sub">真實 ${real ? Math.round(real.mgdl) : "—"}</div>` : ""}</div>`;
+    })
+    .join("");
+}
+
+function stopDemo() {
+  clearTimeout(demo.timer);
+  demo.timer = null;
+  $("#demo-play").textContent = "▶ 播放";
+}
+
+async function stepDemo() {
+  const next = demo.data?.next;
+  if (!next || demo.timer === null) return stopDemo();
+  demo.t = next;
+  $("#demo-slider").value = next;
+  try {
+    await loadDemo();
+  } catch {
+    return stopDemo();
+  }
+  if (demo.timer !== null) demo.timer = setTimeout(stepDemo, 600);
+}
+
+$("#demo-play").addEventListener("click", async () => {
+  if (demo.timer !== null) return stopDemo();
+  if (demo.data && !demo.data.next) {
+    demo.t = demo.meta.first;
+    $("#demo-slider").value = demo.t;
+    await loadDemo();
+  }
+  demo.timer = setTimeout(stepDemo, 0);
+  $("#demo-play").textContent = "⏸ 暫停";
+});
+$("#demo-slider").addEventListener("input", (e) => {
+  stopDemo();
+  demo.t = Number(e.target.value);
+  loadDemo().catch((err) => console.error(err));
+});
+$("#demo-truth").addEventListener("change", renderDemo);
+
 // ---------- navigation ----------
 
 function setView(v) {
   state.view = v;
   $$(".view").forEach((s) => s.classList.toggle("active", s.id === `view-${v}`));
   $$(".tabbar button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
-  $("#fab").style.display = v === "settings" ? "none" : "";
+  $("#fab").style.display = v === "settings" || v === "demo" ? "none" : "";
+  // The header shows the user's own latest reading; keep it away from replayed data.
+  $("#now").style.visibility = $("#sync-dot").style.visibility = v === "demo" ? "hidden" : "";
+  if (v !== "demo") stopDemo();
   hideTip();
   reloadCurrent();
 }
 
 function reloadCurrent() {
-  const run = state.view === "day" ? loadDay() : state.view === "analysis" ? loadAnalysis() : Promise.resolve(renderSettings());
+  const loaders = { day: loadDay, analysis: loadAnalysis, demo: loadDemo };
+  const run = loaders[state.view]?.() ?? Promise.resolve(renderSettings());
   run.catch((e) => console.error(e));
   if (state.detailId && $("#detail-dialog").open) openDetail(state.detailId).catch(() => {});
 }
@@ -804,11 +965,13 @@ window.addEventListener("resize", () => {
   resizeT = setTimeout(() => {
     if (state.view === "day") loadDay();
     if (state.view === "analysis") renderOverlay();
+    if (state.view === "demo") renderDemo();
   }, 150);
 });
 
 // ---------- boot ----------
 
-refreshStatus().then(() => loadDay());
+refreshStatus().then(() => (state.view === "day" ? loadDay() : null));
+initDemo();
 loadSuggestions();
 setInterval(refreshStatus, 60_000);

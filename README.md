@@ -80,6 +80,19 @@ HOST=0.0.0.0 APP_TOKEN=<一串長的隨機字串> bun run start
 - CSV 的時間是裝置的當地時間，匯入時用瀏覽器的時區換算。
 - 這個 App 只是個人記錄工具，**不是醫療器材**。
 
+## 預測展示（研究展示，非醫療用途）
+
+「預測展示」分頁重播一段固定的血糖紀錄，畫出 15／30／60 分鐘的預測值、80% 區間、30 分鐘趨勢與餐點標記。可以拖曳時間、播放、切換「顯示真實值」。這個分頁只讀展示檔案，和你自己的血糖資料庫分開。
+
+需要的檔案放在 `DEMO_DIR`（預設 `./model-demo`）：`model.json`（模型權重）和 `replay.json`（讀值、餐點與資料出處）。缺任一個時分頁不會出現；檔案更新後要重啟伺服器。`golden.json` 只給測試用。
+
+```sh
+LLU_MOCK=1 DATA_DIR=./data-mock bun run start                         # 用 ./model-demo
+LLU_MOCK=1 DATA_DIR=./data-mock DEMO_DIR=test/fixtures bun run start  # 隨機權重與合成資料，只看介面
+```
+
+網址參數可以直接開到指定畫面：`/?view=demo&t=<毫秒時間戳>&truth=1`。時間戳是把紀錄的當地時間當 UTC 編碼。
+
 ## 開發
 
 ```sh

@@ -142,6 +142,26 @@ main { max-width: 960px; margin: 0 auto; padding: 12px 16px; }
 .chart .zero { stroke: var(--text-2); stroke-width: 1; }
 .chart .label-ink { fill: var(--text-2); }
 .empty-hint { color: var(--muted); font-size: 13px; text-align: center; margin: 8px 0 0; }
+.chart .gline.dashed { stroke-dasharray: 5 4; }
+.chart .gline.truth { stroke-width: 1.5; }
+.chart .fan { fill: var(--s2); opacity: .16; }
+.chart .whisker { stroke: var(--s2); stroke-width: 1.5; fill: none; }
+.chart .vline { stroke: var(--text-2); stroke-width: 1; }
+
+.demo-note { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 2px 10px; font-size: 13px; color: var(--text-2); }
+.demo-note b { color: var(--warn-ink); }
+.demo-trend { font-size: 13px; padding: 1px 10px; margin: 0; font-weight: 600; }
+.demo-trend:empty { display: none; }
+.legend i.dash { width: 20px; height: 0; border-top: 3px dashed var(--s2); }
+.legend i.fan-key { height: 12px; background: color-mix(in srgb, var(--s2) 22%, transparent); border: 1px solid var(--s2); }
+#view-demo .chart { height: 300px; }
+#demo-slider { width: 100%; margin: 12px 0 8px; accent-color: var(--accent); }
+.demo-controls { justify-content: space-between; }
+.demo-controls .btn { min-width: 104px; }
+.demo-controls label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.demo-controls input { width: 18px; height: 18px; }
+.demo-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.demo-tiles .sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 13px; color: var(--text-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
@@ -262,6 +282,7 @@ dialog input[type=text], dialog input[type=number], dialog input[type=datetime-l
   .tile .v { font-size: 18px; }
   .chart { height: 220px; }
   .meal .thumb { display: none; }
+  #view-demo .chart { height: 260px; }
 }
 @media (min-width: 900px) {
   .tabbar { position: sticky; top: 57px; max-width: 960px; margin: 0 auto; border: 0; background: transparent; justify-content: flex-start; gap: 4px; padding: 8px 16px 0; }

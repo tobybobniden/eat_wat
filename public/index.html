@@ -25,6 +25,7 @@
   <nav class="tabbar" aria-label="主要">
     <button data-view="day" class="on">每日</button>
     <button data-view="analysis">分析</button>
+    <button data-view="demo" id="demo-tab" hidden>預測展示</button>
     <button data-view="settings">設定</button>
   </nav>
 
@@ -93,6 +94,32 @@
         <p class="empty-hint" id="an-empty" hidden>這段期間沒有飲食紀錄。</p>
         <p class="muted small foot">⚠ 表示資料不完整（缺資料、餐前沒有讀值、前後 3 小時內有其他餐），數字僅供參考。iAUC 單位為 mg/dL·小時。</p>
       </div>
+    </section>
+
+    <!-- ===== Forecast demo (replay of a fixed recording) ===== -->
+    <section id="view-demo" class="view" aria-label="預測展示">
+      <p class="demo-note"><b>研究展示，非醫療用途</b><span id="demo-source"></span><span id="demo-model" hidden></span></p>
+      <div class="card chart-card">
+        <div class="chart-head">
+          <h2 id="demo-time">血糖預測</h2>
+          <span class="chip demo-trend" id="demo-trend"></span>
+          <span class="muted small">mg/dL · 目標範圍 70–180</span>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--s1)"></i>過去讀值</span>
+          <span><i class="dash"></i>預測</span>
+          <span><i class="fan-key"></i>80% 區間</span>
+          <span id="demo-truth-key"><i style="background:var(--text)"></i>真實值</span>
+        </div>
+        <div class="chart" id="demo-chart"></div>
+        <p class="empty-hint" id="demo-empty" hidden></p>
+        <input type="range" id="demo-slider" aria-label="重播時間">
+        <div class="row demo-controls">
+          <button class="btn" id="demo-play">▶ 播放</button>
+          <label><input type="checkbox" id="demo-truth">顯示真實值</label>
+        </div>
+      </div>
+      <div class="tiles demo-tiles" id="demo-tiles"></div>
     </section>
 
     <!-- ===== Settings ===== -->

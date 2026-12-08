@@ -24,6 +24,7 @@ export const config = {
   dbPath: join(dataDir, "eat_wat.sqlite"),
   photoDir: join(dataDir, "photos"),
   publicDir: resolve(import.meta.dir, "../public"),
+  demoDir: resolve(env.DEMO_DIR || "./model-demo"),
 };
 
 export const isLoopback = (h: string) => h === "127.0.0.1" || h === "localhost" || h === "::1";

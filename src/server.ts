@@ -8,6 +8,7 @@ import { createMockFetch, mockHostFor } from "./mock.ts";
 import { Poller } from "./poller.ts";
 import { analyzeMeal, relativeCurve } from "./analysis.ts";
 import { parseLibreViewCsv } from "./csv.ts";
+import { HORIZONS, forecast, loadModel, type ForecastMeal, type ForecastReading, type Model } from "./forecast.ts";
 
 const MIN = 60_000;
 const MEAL_KINDS = ["早餐", "午餐", "晚餐", "點心", "飲料", "宵夜", ""];
@@ -160,11 +161,84 @@ function analyzeOne(m: ReturnType<Store["meal"]> & {}, withCurve: boolean) {
   };
 }
 
+// ---------- forecast demo ----------
+// Replays a fixed recording from DEMO_DIR. Never touches the user's database.
+
+interface Demo {
+  kind: string;
+  model: Model | null; // null: this server cannot evaluate the model kind
+  source: string;
+  readings: ForecastReading[];
+  meals: ForecastMeal[];
+}
+
+let demoCache: Demo | null = null;
+
+async function loadDemo(): Promise<Demo | null> {
+  if (demoCache) return demoCache;
+  const modelFile = Bun.file(join(config.demoDir, "model.json"));
+  const replayFile = Bun.file(join(config.demoDir, "replay.json"));
+  if (!(await modelFile.exists()) || !(await replayFile.exists())) return null;
+  const model = await modelFile.json();
+  const replay = await replayFile.json();
+  const readings = (replay.readings as [number, number][]).map(([ts, mgdl]) => ({ ts, mgdl })).sort((a, b) => a.ts - b.ts);
+  if (!readings.length) return null;
+  demoCache = {
+    kind: String(model.kind),
+    model: model.kind === "linear" ? null : loadModel(model),
+    source: String(replay.source ?? ""),
+    readings,
+    meals: (replay.meals as [number, number][]).map(([ts, carbs]) => ({ ts, carbs })).sort((a, b) => a.ts - b.ts),
+  };
+  return demoCache;
+}
+
+async function demoApi(url: URL): Promise<Response> {
+  const demo = await loadDemo();
+  if (!demo) return bad("沒有展示資料", 404);
+  const { readings, meals } = demo;
+  const first = readings[0]!.ts;
+  const last = readings[readings.length - 1]!.ts;
+
+  if (url.pathname === "/api/demo/meta") {
+    // Open on a meal with a full day of history behind it.
+    const meal = meals.find((m) => m.ts >= first + 1440 * MIN && m.ts + 90 * MIN <= last);
+    return json({ kind: demo.kind, source: demo.source, first, last, start: meal ? meal.ts + 20 * MIN : last });
+  }
+
+  if (url.pathname === "/api/demo/state") {
+    const asked = intParam(url, "t");
+    if (asked === null) return bad("t 不正確");
+    // The origin is the latest reading at or before the requested time.
+    let i = readings.length - 1;
+    while (i > 0 && readings[i]!.ts > asked) i--;
+    const t = readings[i]!.ts;
+    const from = t - 180 * MIN;
+    const f = demo.model ? forecast(demo.model, readings, meals, t) : null;
+    return json({
+      t,
+      next: readings[i + 1]?.ts ?? null,
+      readings: readings.filter((r) => r.ts >= from && r.ts <= t),
+      meals: meals.filter((m) => m.ts >= from && m.ts <= t),
+      forecast: f && {
+        trend: f.trend,
+        horizons: HORIZONS.map((minutes, h) => ({ minutes, point: f.point[h]!, low: f.low[h]!, high: f.high[h]! }))
+          .sort((a, b) => a.minutes - b.minutes),
+      },
+      actual: readings.filter((r) => r.ts > t && r.ts <= t + 60 * MIN),
+    });
+  }
+
+  return bad("not found", 404);
+}
+
 // ---------- routes ----------
 
 async function api(req: Request, url: URL): Promise<Response> {
   const p = url.pathname;
   const method = req.method;
+
+  if (p.startsWith("/api/demo/") && method === "GET") return demoApi(url);
 
   if (p === "/api/status" && method === "GET") {
     return json({
